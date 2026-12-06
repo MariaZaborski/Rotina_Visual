@@ -1,4 +1,5 @@
 // Compartilhar, baixar e importar o arquivo de rotinas entre aparelhos (RF016).
+import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
@@ -7,8 +8,8 @@ import { dataParaChave } from '../domain/datas';
 import { verificarEspaco } from './armazenamento';
 import { gravarImagemBase64, lerImagemBase64 } from './imagens';
 
-// Pasta em que os seletores do Android abrem. O iOS não oferece uma pasta Downloads equivalente
-// e abre no último local usado.
+// Pasta em que o seletor de pasta do Android abre ao baixar. O iOS não oferece uma pasta
+// Downloads equivalente e abre no último local usado.
 const PASTA_INICIAL = Platform.OS === 'android'
   ? 'content://com.android.externalstorage.documents/document/primary%3ADownload'
   : undefined;
@@ -61,15 +62,26 @@ export const baixarRotinas = async (dados) => {
 };
 
 // Retorna { cancelado: true } ou { importado } com os dados já validados, ainda sem aplicá-los.
+// O seletor copia o arquivo para o cache do app, então ele pode estar em qualquer pasta ou
+// serviço do aparelho, sem depender da permissão de acesso daquele local. A cópia é apagada
+// depois da leitura.
 export const escolherArquivoImportacao = async () => {
-  let arquivo;
+  const resultado = await DocumentPicker.getDocumentAsync({
+    type: '*/*',
+    copyToCacheDirectory: true,
+    multiple: false,
+  });
+  if (resultado.canceled) return { cancelado: true };
+  const copia = new File(resultado.assets[0].uri);
   try {
-    arquivo = await File.pickFileAsync(PASTA_INICIAL);
-  } catch (erro) {
-    if (foiCancelado(erro)) return { cancelado: true };
-    throw erro;
+    return { importado: validarImportacao(await copia.text()) };
+  } finally {
+    try {
+      copia.delete();
+    } catch {
+      // A cópia fica no cache, que o sistema pode limpar: uma falha aqui não afeta a importação.
+    }
   }
-  return { importado: validarImportacao(await arquivo.text()) };
 };
 
 export const prepararImportacao = (importado) =>
